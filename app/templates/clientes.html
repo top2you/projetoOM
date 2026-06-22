@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Clientes e endereçamento por referência</h2>
+  <p class="muted">Sem rua/número. Cada cliente tem uma <strong>rota/ponto de referência</strong>,
+     um <strong>complemento</strong> livre e o <strong>pin de localização</strong> (cole o link
+     da Localização 📍 que o cliente envia no WhatsApp, ou um Plus Code do Google).</p>
+  {% if ok %}<p class="pill ok" style="display:block;padding:8px 12px">Cadastro salvo.</p>{% endif %}
+  {% if criados >= 0 %}<p class="pill ok" style="display:block;padding:8px 12px">
+     Importação concluída: {{ criados }} criado(s), {{ atualizados }} atualizado(s).</p>{% endif %}
+  {% if erro %}<p class="pill" style="display:block;padding:8px 12px">Erro: {{ erro }}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>📥 Importar clientes de planilha (CSV ou Excel)</h2>
+  <p class="muted">Colunas reconhecidas (em qualquer ordem, com ou sem acento):
+     <strong>nome, localidade, rota, complemento, pin, tipo, prioridade</strong>.
+     Só <em>nome</em> é obrigatório. Rotas novas são criadas automaticamente. Clientes com o
+     mesmo nome+localidade são atualizados (não duplicam).</p>
+  <form action="/clientes/importar" method="post" enctype="multipart/form-data">
+    <div class="row" style="gap:10px; flex-wrap:wrap">
+      <input type="file" name="arquivo" accept=".csv,.xlsx,.xlsm" required>
+      <button type="submit">Importar</button>
+      <a class="btn sec" href="/clientes/modelo.csv">Baixar modelo CSV</a>
+    </div>
+  </form>
+</div>
+
+{% for row in clientes %}
+{% set c = row.cliente %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h3 style="margin:0">{{ c.nome }} <span class="muted">· {{ c.localidade or '—' }}</span></h3>
+    {% if row.maps %}<a class="btn sec" href="{{ row.maps }}" target="_blank">📍 Abrir no mapa</a>{% endif %}
+  </div>
+  <form action="/cliente/{{ c.id }}/cadastro" method="post" style="margin-top:8px">
+    <div class="row" style="gap:14px; flex-wrap:wrap">
+      <label>Rota / referência<br>
+        <select name="ponto_referencia_id" style="padding:7px;border:1px solid #e0e3da;border-radius:6px;min-width:220px">
+          <option value="">— sem rota —</option>
+          {% for r in rotas %}
+          <option value="{{ r.id }}" {% if r.id == c.ponto_referencia_id %}selected{% endif %}>
+            {{ r.localidade }} · {{ r.nome }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Tipo<br>
+        <select name="tipo_entrega" style="padding:7px;border:1px solid #e0e3da;border-radius:6px">
+          <option value="ENTREGA" {% if c.tipo_entrega == 'ENTREGA' %}selected{% endif %}>Entrega em casa</option>
+          <option value="RETIRADA" {% if c.tipo_entrega == 'RETIRADA' %}selected{% endif %}>Ponto de retirada</option>
+        </select>
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin-top:18px">
+        <input type="checkbox" name="prioridade" {% if c.prioridade %}checked{% endif %}> Prioridade (gestante/filhos)
+      </label>
+    </div>
+    <div style="margin-top:10px">
+      <label>Complemento (referência livre)<br>
+        <input type="text" name="complemento" value="{{ c.complemento or '' }}"
+               placeholder="casa azul, portão verde, ao lado da padaria do João"
+               style="width:100%"></label>
+    </div>
+    <div style="margin-top:10px">
+      <label>Pin de localização (link do WhatsApp ou Plus Code)<br>
+        <input type="text" name="localizacao_pin" value="{{ c.localizacao_pin or '' }}"
+               placeholder="https://maps.google.com/?q=... ou 8F2X+9X Jijoca"
+               style="width:100%"></label>
+    </div>
+    <div style="margin-top:10px"><button type="submit">Salvar cadastro</button></div>
+  </form>
+</div>
+{% else %}
+<div class="card"><p class="muted">Nenhum cliente cadastrado.</p></div>
+{% endfor %}
+{% endblock %}

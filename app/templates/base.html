@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coletivo OM — Pedidos</title>
+  <style>
+    :root { --verde:#2e7d32; --bg:#f6f7f4; --card:#fff; --bord:#e0e3da; --txt:#23271f;
+            --alerta:#b54708; --alerta-bg:#fff4e8; --ok:#2e7d32; --muted:#6b7166; }
+    * { box-sizing:border-box; }
+    body { font-family:-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg);
+           color:var(--txt); margin:0; line-height:1.5; }
+    header { background:var(--verde); color:#fff; padding:14px 22px; }
+    header h1 { margin:0; font-size:18px; }
+    header a { color:#dff0df; text-decoration:none; font-size:14px; }
+    main { max-width:1040px; margin:0 auto; padding:22px; }
+    .card { background:var(--card); border:1px solid var(--bord); border-radius:10px;
+            padding:18px; margin-bottom:18px; }
+    h2 { font-size:16px; margin:0 0 12px; }
+    h3 { font-size:14px; margin:18px 0 8px; color:var(--verde); }
+    textarea { width:100%; min-height:200px; font-family:ui-monospace,Menlo,monospace;
+               font-size:13px; padding:12px; border:1px solid var(--bord); border-radius:8px; }
+    button, .btn { background:var(--verde); color:#fff; border:0; padding:9px 16px;
+            border-radius:8px; font-size:14px; cursor:pointer; text-decoration:none;
+            display:inline-block; }
+    .btn.sec { background:#eef0ea; color:var(--txt); border:1px solid var(--bord); }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--bord); }
+    th { color:var(--muted); font-weight:600; }
+    .pill { font-size:11px; padding:2px 7px; border-radius:20px; background:var(--alerta-bg);
+            color:var(--alerta); margin-right:4px; white-space:nowrap; }
+    .pill.ok { background:#e9f5ea; color:var(--ok); }
+    .stat { display:inline-block; margin-right:26px; }
+    .stat b { display:block; font-size:22px; }
+    .stat span { font-size:12px; color:var(--muted); }
+    .muted { color:var(--muted); font-size:12px; }
+    .right { text-align:right; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .loc { background:#eef3ec; border-left:3px solid var(--verde); padding:4px 10px;
+           font-weight:600; border-radius:4px; margin:14px 0 6px; }
+    form.inline { display:inline; }
+    input[type=text] { padding:7px 9px; border:1px solid var(--bord); border-radius:6px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <header><div class="row" style="justify-content:space-between">
+    <h1>🥬 Coletivo OM — Pedidos do Eduardo</h1>
+    <div class="row" style="gap:16px"><a href="/">Início</a><a href="/clientes">Clientes</a></div>
+  </div></header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

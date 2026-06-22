@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2>Ciclo {{ ciclo.rotulo }}</h2>
+    <a class="btn sec" href="/">+ Colar mais pedidos</a>
+  </div>
+  <div class="stat"><b>{{ resumo.n_pedidos }}</b><span>pedidos</span></div>
+  <div class="stat"><b>{{ resumo.total_geral|money }}</b><span>venda prevista</span></div>
+  <div class="stat"><b>{{ resumo.total_custo|money }}</b><span>custo previsto</span></div>
+  <div class="stat"><b>{{ resumo.margem|money }}</b><span>margem (Q8)</span></div>
+  <div class="stat"><b>{{ resumo.a_receber|money }}</b><span>a receber</span></div>
+  <div class="stat"><b>{{ resumo.n_devendo }}</b><span>devendo</span></div>
+  <p class="muted" style="margin-top:8px">Margem prevista antes de comprar dos produtores —
+     para saber se os pedidos cobrem os custos de colheita, logística e distribuição.</p>
+</div>
+
+<!-- PENDÊNCIAS A RESOLVER (Q14) -->
+{% if pendencias %}
+<div class="card" style="border-color:#e6b87a;background:#fffaf2">
+  <h2>⚠️ Pendências a resolver <span class="muted">({{ pendencias|length }} pedido(s)) — não travam o resto</span></h2>
+  {% for grp in pendencias %}
+    <div style="margin:8px 0; padding-left:8px; border-left:2px solid #e6b87a">
+      <strong>{{ grp.pedido.cliente_nome or grp.pedido.cliente_texto }}</strong>
+      <span class="muted">{{ grp.pedido.localidade or '' }}</span>
+      {% if 'CLIENTE_NAO_IDENTIFICADO' in grp.pedido.pendencias %}<span class="pill">cliente não identificado</span>{% endif %}
+      <table style="margin-top:4px">
+        {% for it in grp.itens %}
+        <tr>
+          <td style="width:46%">«{{ it.linha_bruta }}»
+            {% if it.ambiguidade %}<br><span class="muted" style="font-size:11px">qual? {{ it.ambiguidade|join(' · ') }}</span>{% endif %}</td>
+          <td>{% if it.produto_nome %}{{ it.produto_nome }} · {{ it.qtd_normalizada|fmt }} {{ (it.unidade_venda or '')|lower }}{% endif %}</td>
+          <td>{% for p in it.pendencias %}<span class="pill">{{ p|lower|replace('_',' ') }}</span>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- LISTA DE COMPRA (Q15/Q17) -->
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2>🛒 Lista de compra (com folga)</h2>
+    <a class="btn sec" href="/ciclo/{{ ciclo.id }}/export/compra">Exportar CSV</a>
+  </div>
+  <p class="muted">Folga ~10% nos itens por kg, ~5% em maço/unidade/bandeja (Q17).</p>
+  <table>
+    <tr><th>Produto</th><th class="right">Total pedido</th><th class="right">Folga</th><th class="right">Comprar (c/ folga)</th></tr>
+    {% for l in compra %}
+    <tr><td>{{ l.produto }}</td>
+        <td class="right">{{ l.qtd|fmt }} {{ l.unidade|lower }}</td>
+        <td class="right muted">+{{ (l.folga_pct*100)|int }}%</td>
+        <td class="right"><strong>{{ l.com_folga|fmt }} {{ l.unidade|lower }}</strong></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nenhum item ainda.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<!-- ROTA DE ENTREGA POR REFERÊNCIA (Q18/Q21) -->
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2>🚚 Rota de entrega <span class="muted">(por referência, não por endereço)</span></h2>
+    <a class="btn sec" href="/clientes">Editar cadastro/pins</a>
+  </div>
+  {% for loc, rotas in rota_entrega.items() %}
+    <h3 style="margin-top:14px">📍 {{ loc }}</h3>
+    {% for rota_nome, entradas in rotas %}
+      <div class="loc">{{ rota_nome }} · {{ entradas|length }} parada(s)</div>
+      {% for e in entradas %}
+        <div style="margin:6px 0 12px 6px; padding-left:8px; border-left:2px solid #e0e3da">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>{{ e.cliente.nome if e.cliente else e.pedido.cliente_texto }}</strong>
+              {% if e.tipo == 'RETIRADA' %}<span class="pill" style="background:#eef;color:#3340b5">retirada</span>
+              {% else %}<span class="pill ok">entrega</span>{% endif %}
+              {% if e.prioridade %}<span class="pill">prioridade</span>{% endif %}
+              {% if 'CLIENTE_NAO_IDENTIFICADO' in e.pedido.pendencias %}<span class="pill">não identificado</span>{% endif %}
+            </div>
+            {% if e.maps %}<a class="btn sec" href="{{ e.maps }}" target="_blank">📍 Abrir no mapa</a>
+            {% else %}<span class="muted" style="font-size:12px">sem pin — pedir localização</span>{% endif %}
+          </div>
+          {% if e.complemento %}<p class="muted" style="margin:2px 0">{{ e.complemento }}</p>{% endif %}
+          <table style="margin-top:2px">
+            {% for it in e.itens %}
+            <tr>
+              <td style="width:50%">{{ it.produto_nome or it.produto_texto }}
+                  {% if not it.produto_nome %}<span class="muted">«{{ it.produto_texto }}»</span>{% endif %}
+                  {% if it.ambiguidade %}<br><span class="muted" style="font-size:11px">qual? {{ it.ambiguidade|join(' · ') }}</span>{% endif %}</td>
+              <td>{{ it.qtd_normalizada|fmt }} {{ (it.unidade_venda or '')|lower }}</td>
+              <td>{% for p in it.pendencias %}<span class="pill">{{ p|lower|replace('_',' ') }}</span>{% endfor %}</td>
+            </tr>
+            {% endfor %}
+          </table>
+        </div>
+      {% endfor %}
+    {% endfor %}
+  {% else %}<p class="muted">Nada para entregar ainda.</p>{% endfor %}
+</div>
+
+<!-- SEPARAÇÃO POR PRODUTO (Q18) -->
+<div class="card">
+  <h2>📋 Separação por produto <span class="muted">(quanto de cada produto vai p/ cada cliente)</span></h2>
+  {% for prod, linhas in sep_produto.items() %}
+    <div class="loc">{{ prod }}</div>
+    <table style="margin:4px 0 10px 6px">
+      {% for l in linhas %}
+      <tr><td style="width:50%">{{ l.cliente }} <span class="muted">{{ l.localidade or '' }}</span></td>
+          <td class="right">{{ l.qtd|fmt }} {{ (l.unidade or '')|lower }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}<p class="muted">Nada ainda.</p>{% endfor %}
+</div>
+
+<!-- CONTAS / PAGAMENTO (Q19/Q20/Q21) -->
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2>💰 Contas e pagamento</h2>
+    <a class="btn sec" href="/ciclo/{{ ciclo.id }}/export/contas">Exportar CSV</a>
+  </div>
+  {% for c in contas %}
+  <div id="conta-{{ c.pedido.id }}" style="border-bottom:1px solid #e0e3da; padding:10px 0">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <strong>{{ c.pedido.cliente_nome or c.pedido.cliente_texto }}</strong>
+        <span class="muted">{{ c.pedido.localidade or '—' }}</span>
+        {% if c.pedido.pago %}<span class="pill ok">pago</span>
+        {% else %}<span class="pill">devendo</span>{% endif %}
+      </div>
+      <div><strong>{{ c.total|money }}</strong></div>
+    </div>
+    <table style="margin-top:4px">
+      {% for it in c.itens %}
+      <tr><td style="width:50%">{{ it.produto_nome }}</td>
+          <td>{{ it.qtd_normalizada|fmt }} {{ (it.unidade_venda or '')|lower }} × {{ it.preco_unit|money }}</td>
+          <td class="right">{{ it.subtotal|money }}</td></tr>
+      {% endfor %}
+    </table>
+    {% if c.avisos %}
+      <p class="muted">⚠️ Avisar o cliente:
+        {% for a in c.avisos %}{{ a.produto_nome or a.produto_texto }}
+          ({% for p in a.pendencias %}{{ p|lower|replace('_',' ') }}{% if not loop.last %}, {% endif %}{% endfor %}){% if not loop.last %}; {% endif %}{% endfor %}</p>
+    {% endif %}
+    <details style="margin:6px 0">
+      <summary class="muted" style="cursor:pointer">📱 Texto pronto p/ WhatsApp</summary>
+      <textarea readonly style="min-height:120px; margin-top:6px">{{ c.texto }}</textarea>
+    </details>
+    <form class="inline" action="/pedido/{{ c.pedido.id }}/pagar" method="post" style="margin-top:6px">
+      {% if c.pedido.pago %}
+        <input type="hidden" name="pago" value="off">
+        <button class="btn sec" type="submit">Desmarcar pago</button>
+      {% else %}
+        <input type="hidden" name="pago" value="on">
+        <input type="text" name="comprovante" placeholder="ref. comprovante (opcional)">
+        <button type="submit">Marcar pago</button>
+      {% endif %}
+    </form>
+  </div>
+  {% else %}<p class="muted">Nenhuma conta ainda.</p>{% endfor %}
+</div>
+{% endblock %}

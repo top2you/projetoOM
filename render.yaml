@@ -1,0 +1,18 @@
+# Blueprint do Render — deploy de um clique.
+# No Render: New + → Blueprint → conecte este repositório → Apply.
+services:
+  - type: web
+    name: coletivo-om
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      # Banco no diretório de trabalho. No plano free o disco é efêmero
+      # (zera a cada redeploy/restart e recarrega o seed). Para persistir os
+      # dados do Eduardo, adicione um Disk pago e aponte DATA_DIR para ele.
+      - key: DATA_DIR
+        value: "."

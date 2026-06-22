@@ -1,0 +1,61 @@
+"""Configuração do sistema — valores derivados do questionário do Eduardo (jun/2026).
+
+Cada chave corresponde a uma resposta do questionário. Onde a resposta foi clara,
+o padrão JÁ é a decisão dele. Onde resta ambiguidade fina, há um TODO(confirmar).
+Mudar uma regra de negócio = editar aqui, não reescrever código.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+from enum import Enum
+
+
+class Arredondamento(str, Enum):
+    NEAREST = "NEAREST"  # arredonda para o inteiro mais próximo
+    CEIL = "CEIL"        # sempre para cima
+    FLOOR = "FLOOR"      # sempre para baixo
+
+
+class Settings:
+    # Q2 — fração por peso. CONFIRMADO: "escolhe o exemplar de peso mais próximo" => NEAREST.
+    # A cobrança final ajusta ao peso real enviado (nota manual na hora da entrega).
+    ARREDONDAMENTO_FRACAO: Arredondamento = Arredondamento.NEAREST
+
+    # Q11 — pedido sem quantidade explícita.
+    QTD_PADRAO_AUSENTE: Decimal = Decimal("1")
+
+    # Q18 — partilha quando falta produto: prioriza famílias com gestantes/filhos.
+    REGRA_PARTILHA: str = "PRIORIDADE_FLAG"  # usa Cliente.prioridade; v1 só sinaliza shortfall
+
+    # Q19/Q20 — controle de pagamento (a dor central).
+    CONTROLE_PAGAMENTO: str = "MANUAL"  # flag pago + comprovante_ref
+
+    # Q8 — cliente não identificado: não descarta, vira pendência.
+    CLIENTE_DESCONHECIDO: str = "PENDENTE"
+
+    # Q4 — controla margem (comissão 10-20% parceiro local / markup 40-50% demais).
+    CONTROLAR_MARGEM: bool = True
+    COMISSAO_PCT: Decimal = Decimal("0.15")  # comissão média nos parceiros locais (Q4: 10-20%)
+
+    # Q5 — dúzia padrão.
+    DUZIA: int = 12
+
+    # Q17 — folga na compra: ~10% nos itens por kg, ~5% nos de maço/unidade/bandeja.
+    FOLGA_KG_PCT: Decimal = Decimal("0.10")
+    FOLGA_OUTROS_PCT: Decimal = Decimal("0.05")
+
+    # Q6/Q7/Q11/Q13 — localidades válidas (forma normalizada, sem acento, maiúscula).
+    LOCALIDADES = ["JERI", "JIJOCA", "PREA", "BARRINHA", "ACARAU", "SOBRAL"]
+
+    # Q6/Q11 — dois números. Acaraú está no grupo do Preá (número central), não no de Sobral.
+    ORIGENS = {
+        "numero-central": ["JERI", "JIJOCA", "PREA", "BARRINHA", "ACARAU"],
+        "numero-sobral": ["SOBRAL"],
+    }
+
+    # Q9 — prazo/entrega padrão (configuráveis por ciclo).
+    PRAZO_PADRAO = "domingo 22:59"
+    ENTREGA_PADRAO = "terça"
+
+
+settings = Settings()

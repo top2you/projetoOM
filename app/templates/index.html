@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  {% if vazio %}<p class="pill" style="display:block;padding:8px 12px">Cole ao menos um pedido antes de processar.</p>{% endif %}
+  <h2>Colar pedidos — ciclo {{ ciclo.rotulo }}</h2>
+  <p class="muted">Prazo {{ ciclo.prazo }} · entrega {{ ciclo.entrega }} · {{ ciclo.frequencia|lower }}.
+     Cole os pedidos como chegam no WhatsApp. O sistema normaliza, totaliza, separa e fecha as contas.</p>
+  <form action="/processar" method="post">
+    <textarea name="texto" placeholder="Christina Jijoca&#10;800g de brócolis&#10;300g de repolho&#10;2 maços de couve&#10;&#10;Adriano Jeri&#10;meia dúzia de ovos&#10;dois maços de alface"></textarea>
+    <div class="row" style="margin-top:12px; justify-content:space-between">
+      <div class="row">
+        <label class="muted">Origem:</label>
+        <select name="origem" style="padding:8px;border:1px solid #e0e3da;border-radius:6px">
+          <option value="numero-central">Número central (Jeri/Jijoca/Preá/Barrinha/Acaraú)</option>
+          <option value="numero-sobral">Número Sobral</option>
+        </select>
+      </div>
+      <button type="submit">Processar lote →</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Ciclo atual</h2>
+  <div class="stat"><b>{{ resumo.n_pedidos }}</b><span>pedidos</span></div>
+  <div class="stat"><b>{{ resumo.total_geral|money }}</b><span>venda</span></div>
+  <div class="stat"><b>{{ resumo.margem|money }}</b><span>margem</span></div>
+  <div class="stat"><b>{{ resumo.a_receber|money }}</b><span>a receber</span></div>
+  <div class="stat"><b>{{ resumo.n_devendo }}</b><span>devendo</span></div>
+  <div class="stat"><b>{{ resumo.n_com_pendencia }}</b><span>com pendência</span></div>
+  <p style="margin-top:14px"><a class="btn" href="/ciclo/{{ ciclo.id }}">Ver totais, separação e contas →</a></p>
+</div>
+{% endblock %}
