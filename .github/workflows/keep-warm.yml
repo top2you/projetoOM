@@ -1,0 +1,26 @@
+name: keep-warm
+
+# Mantém a instância free do Render acordada durante o período de testes do Eduardo.
+# O plano free dorme após ~15 min ociosa (1º acesso depois leva ~40s = "tela branca").
+# Este ping a cada ~10 min evita isso. Agendadores do GitHub podem atrasar alguns
+# minutos sob carga — é um amortecedor, não garantia 100%.
+# Para desligar: desative o workflow na aba Actions do repositório (ou apague este arquivo).
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # a cada 10 minutos (UTC)
+  workflow_dispatch:          # permite rodar manualmente pela aba Actions
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acordar o site
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 https://coletivo-om.onrender.com/ || echo "000")
+            echo "tentativa $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "Não respondeu 200 após 3 tentativas (instância pode estar subindo)."
