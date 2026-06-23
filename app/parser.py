@@ -28,6 +28,7 @@ class ProdutoDef(BaseModel):
     categoria: str = "PERECIVEL"
     unidade_venda: str = "UNIDADE"          # KG | MACO | UNIDADE | FRACAO | BANDEJA
     peso_fracao_g: Optional[int] = None     # obrigatório p/ FRACAO
+    peso_medio_g: Optional[int] = None      # peso médio de 1 unidade (p/ pedido por unidade em produto de peso)
     preco_venda: Decimal = Decimal("0")
     custo: Optional[Decimal] = None         # Preço Entrada — usado p/ margem prevista (Q8)
     tipo_precificacao: str = "MARKUP"       # MARKUP | COMISSAO
@@ -94,6 +95,13 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _singularizar(n: str) -> str:
+    """Plural -> singular simples: tira o 's' final de palavras (>3 letras).
+    Cobre os regulares ('pepinos'->'pepino', 'tomates'->'tomate'); usado só como
+    fallback quando o texto original não casa, então não atrapalha casamentos exatos."""
+    return " ".join(t[:-1] if len(t) > 3 and t.endswith("s") else t for t in n.split())
+
+
 # números por extenso
 _EXTENSO = {
     "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5,
@@ -145,10 +153,19 @@ class _Catalogo:
         return norm(p.base_nome or p.nome_canonico).split()
 
     def resolve(self, texto: str):
-        """Devolve (produto | None, candidatos_ambiguos: List[str])."""
+        """Devolve (produto | None, candidatos_ambiguos: List[str]).
+        Se não casar no texto original, tenta a forma singular ("pepinos" -> "pepino")."""
         n = norm(texto)
         if not n:
             return None, []
+        prod, amb = self._resolve_n(n)
+        if prod is None and not amb:
+            ns = _singularizar(n)
+            if ns != n:
+                return self._resolve_n(ns)
+        return prod, amb
+
+    def _resolve_n(self, n: str):
         # 1) exato (apelidos curados, nomes completos)
         if n in self._idx:
             return self._idx[n], []
@@ -267,6 +284,17 @@ def _match_unit(token: str) -> Optional[str]:
     return None
 
 
+def _unidade_por_grandeza(val: Decimal) -> Optional[str]:
+    """Número SOLTO (sem kg/g/un escrito): infere a unidade pela grandeza.
+      inteiro >= LIMITE_GRAMAS_G -> "G"        ("100 de pepino" = 100 g)
+      inteiro  <  LIMITE_GRAMAS_G -> "UNIDADE"  ("2 pepinos"     = 2 unidades)
+      com vírgula (1,5 etc.)      -> None       (assume a unidade de venda do produto)
+    Aplica-se só a número digitado pelo cliente, NUNCA ao padrão de quantidade ausente."""
+    if val != val.to_integral_value():
+        return None
+    return "G" if val >= settings.LIMITE_GRAMAS_G else "UNIDADE"
+
+
 def extract_qty(line: str):
     """Devolve (qtd_valor: Decimal|None, unidade_origem, qtd_bruta, resto_texto, pendencias)."""
     pend: List[str] = []
@@ -311,7 +339,7 @@ def extract_qty(line: str):
         val = _to_decimal(m.group(1))
         bruta = line[m.start():m.end()].strip()
         resto = (line[:m.start()] + " " + line[m.end():]).strip()
-        return val, None, bruta, resto, pend
+        return val, _unidade_por_grandeza(val), bruta, resto, pend
 
     # 5) extenso solto no início: "dois tomates"
     m = re.match(r"\s*(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|meia|meio)\b", n_line)
@@ -319,7 +347,7 @@ def extract_qty(line: str):
         val = Decimal(str(_EXTENSO[m.group(1)]))
         bruta = line[m.start(1):m.end(1)].strip()
         resto = (line[:m.start(1)] + " " + line[m.end(1):]).strip()
-        return val, None, bruta, resto, pend
+        return val, _unidade_por_grandeza(val), bruta, resto, pend
 
     # sem quantidade -> assume padrão
     pend.append("QTD_ASSUMIDA")
@@ -359,6 +387,11 @@ def normalize_unit(prod: ProdutoDef, valor: Decimal, unidade_origem: Optional[st
             return valor / Decimal("1000"), pend
         if unidade_origem == "KG":
             return valor, pend
+        if unidade_origem == "UNIDADE":
+            # pedido por unidade num produto vendido por peso: estima kg pelo peso médio.
+            peso = prod.peso_medio_g or settings.PESO_MEDIO_UNIDADE_G
+            pend.append("PESO_MEDIO")
+            return (valor * Decimal(peso)) / Decimal("1000"), pend
         if unidade_origem is None:
             pend.append("UNIDADE_ASSUMIDA")  # assume kg
             return valor, pend
@@ -377,14 +410,15 @@ def normalize_unit(prod: ProdutoDef, valor: Decimal, unidade_origem: Optional[st
             if parcial:
                 pend.append("FRACAO_PARCIAL")
             return v, pend
-        if unidade_origem in ("FRACAO", None):
+        # número solto pequeno -> contagem de porções ("2 brócolis" = 2 porções)
+        if unidade_origem in ("FRACAO", "UNIDADE", None):
             return valor, pend
         pend.append("UNIDADE_INCOMPATIVEL")
         return None, pend
 
     if uv in ("MACO", "UNIDADE", "BANDEJA"):
-        # unidades de contagem: aceita a mesma unidade ou número solto (sem unidade).
-        if unidade_origem in (uv, None):
+        # unidades de contagem: o número solto (G/UNIDADE inferidos ou sem unidade) é a contagem.
+        if unidade_origem in (uv, None, "UNIDADE", "G"):
             return valor, pend
         pend.append("UNIDADE_INCOMPATIVEL")
         return None, pend

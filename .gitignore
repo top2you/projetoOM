@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 coletivo_om.db
 .DS_Store
+node_modules/
+video/

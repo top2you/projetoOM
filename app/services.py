@@ -321,6 +321,16 @@ def texto_conta_whatsapp(conta: dict, ciclo) -> str:
     linhas = [f"*Coletivo OM* — conta ({ciclo.rotulo})",
               f"{p.cliente_nome or p.cliente_texto}" + (f" · {p.localidade}" if p.localidade else "")]
     for it in conta["itens"]:
+        # pedido por unidade num produto de peso (kg/fração): mostra em unidades, com
+        # preço por unidade = subtotal / nº de unidades (kg estimado via peso médio).
+        if (it.unidade_origem == "UNIDADE" and (it.unidade_venda or "").upper() in ("KG", "FRACAO")
+                and it.qtd_valor and it.subtotal is not None):
+            n = it.qtd_valor
+            n_str = f"{n:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+            preco_un = (it.subtotal / n).quantize(Decimal("0.01"))
+            un = "un" if n == 1 else "un"
+            linhas.append(f"• {it.produto_nome}: {n_str} {un} × {_brl(preco_un)} = {_brl(it.subtotal)}")
+            continue
         q = it.qtd_normalizada
         q_str = f"{q:.2f}".rstrip("0").rstrip(".").replace(".", ",")
         un = _unid_label(it.unidade_venda, q)

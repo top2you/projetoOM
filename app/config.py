@@ -24,6 +24,16 @@ class Settings:
     # Q11 — pedido sem quantidade explícita.
     QTD_PADRAO_AUSENTE: Decimal = Decimal("1")
 
+    # Número SOLTO (sem indicativo de medida: kg/g/un...). Heurística por grandeza:
+    #   inteiro >= LIMITE_GRAMAS_G  -> gramas   ("100 de pepino" = 100 g)
+    #   inteiro  < LIMITE_GRAMAS_G  -> unidade  ("2 pepinos"     = 2 unidades)
+    #   com vírgula (1,5)           -> unidade de venda do produto (ex.: kg)
+    LIMITE_GRAMAS_G: int = 100
+    # Para produto vendido por peso (kg/fração) pedido por UNIDADE, estima-se o
+    # preço pelo peso médio de 1 unidade. Override por produto em seed.py (peso_medio_g).
+    # TODO(confirmar com Eduardo): peso médio real por item; 200 g é só um padrão inicial.
+    PESO_MEDIO_UNIDADE_G: int = 200
+
     # Q18 — partilha quando falta produto: prioriza famílias com gestantes/filhos.
     REGRA_PARTILHA: str = "PRIORIDADE_FLAG"  # usa Cliente.prioridade; v1 só sinaliza shortfall
 
