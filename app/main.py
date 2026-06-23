@@ -4,6 +4,9 @@ from __future__ import annotations
 import csv
 import io
 import os
+import threading
+import time
+import urllib.request
 from decimal import Decimal
 from pathlib import Path
 
@@ -32,11 +35,29 @@ def get_session():
         yield session
 
 
+def _keep_warm(url: str, intervalo: int = 600):
+    """Auto-ping: o app chama a própria URL pública a cada 10 min. Esse tráfego de
+    entrada reseta o timer de ociosidade do Render (free dorme após ~15 min), então
+    o site não dorme enquanto estiver no ar — sem serviço externo nem cadastro.
+    Limitação: se a instância for reiniciada/derrubada sem tráfego, o auto-ping não
+    consegue se acordar sozinho; o 1º visitante ainda paga um cold start e depois fica quente."""
+    while True:
+        time.sleep(intervalo)
+        try:
+            urllib.request.urlopen(url.rstrip("/") + "/", timeout=30).read(1)
+        except Exception:
+            pass
+
+
 @app.on_event("startup")
 def on_startup():
     SQLModel.metadata.create_all(engine)
     with Session(engine) as s:
         services.garantir_seed(s)
+    # RENDER_EXTERNAL_URL é injetada automaticamente pelo Render. Local fica vazia → não roda.
+    url = os.getenv("RENDER_EXTERNAL_URL")
+    if url:
+        threading.Thread(target=_keep_warm, args=(url,), daemon=True).start()
 
 
 def _fmt(v) -> str:
