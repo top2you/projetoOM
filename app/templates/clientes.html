@@ -14,8 +14,9 @@
 <div class="card">
   <h2>📥 Importar clientes de planilha (CSV ou Excel)</h2>
   <p class="muted">Colunas reconhecidas (em qualquer ordem, com ou sem acento):
-     <strong>nome, localidade, rota, complemento, pin, tipo, prioridade</strong>.
-     Só <em>nome</em> é obrigatório. Rotas novas são criadas automaticamente. Clientes com o
+     <strong>nome, localidade, rota, complemento, pin, tipo, prioridade, telefone</strong>.
+     O <em>telefone</em> é o que liga a mensagem do WhatsApp ao cadastro, sem depender do
+     nome digitado. Só <em>nome</em> é obrigatório. Rotas novas são criadas automaticamente. Clientes com o
      mesmo nome+localidade são atualizados (não duplicam).</p>
   <form action="/clientes/importar" method="post" enctype="multipart/form-data">
     <div class="row" style="gap:10px; flex-wrap:wrap">
@@ -65,6 +66,11 @@
         <input type="text" name="localizacao_pin" value="{{ c.localizacao_pin or '' }}"
                placeholder="https://maps.google.com/?q=... ou 8F2X+9X Jijoca"
                style="width:100%"></label>
+    </div>
+    <div style="margin-top:10px">
+      <label>Telefone (liga o pedido recebido no WhatsApp a este cadastro)<br>
+        <input type="text" name="telefone" value="{{ c.telefone or '' }}"
+               placeholder="88 99999-0000" style="width:100%"></label>
     </div>
     <div style="margin-top:10px"><button type="submit">Salvar cadastro</button></div>
   </form>

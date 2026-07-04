@@ -6,3 +6,5 @@ coletivo_om.db
 .DS_Store
 node_modules/
 video/
+.env
+.claude/

@@ -57,6 +57,9 @@ class Pedido(SQLModel, table=True):
     status: str = "OK"                # OK | PENDENTE
     pendencias: List[str] = Field(default_factory=list, sa_column=Column(JSON))
     versao: int = 1
+    # WhatsApp (fase 3a): histórico bruto das mensagens recebidas deste cliente
+    # neste ciclo — reprocessado inteiro a cada mensagem nova (Q11: acumula, não duplica).
+    mensagens_whatsapp: List[str] = Field(default_factory=list, sa_column=Column(JSON))
     # pagamento (Q19/Q20) — a conta == o pedido no ciclo
     pago: bool = False
     pago_em: Optional[datetime] = None
@@ -84,3 +87,7 @@ class ItemPedido(SQLModel, table=True):
     status: str = "OK"
     pendencias: List[str] = Field(default_factory=list, sa_column=Column(JSON))
     ambiguidade: List[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # sugestão de normalização por IA (fase 3b) — só preenchida sob demanda, para item
+    # pendente. {"tipo", "produto_sugerido", "pergunta_cliente", "raciocinio"}. A IA nunca
+    # grava direto: o operador (ou o cliente, via WhatsApp) confirma antes de aplicar.
+    sugestao_ia: Optional[dict] = Field(default=None, sa_column=Column(JSON))

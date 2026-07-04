@@ -11,12 +11,19 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request, Depends
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, create_engine, select
 
-from . import services
+from . import services, whatsapp
 from .models import Ciclo, Pedido
+
+# WhatsApp Cloud API (fase 3a) — ver docs/whatsapp.md. Sem essas variáveis o
+# webhook fica inerte (verificação e assinatura sempre falham).
+WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
+WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
+WHATSAPP_PHONE_ID_CENTRAL = os.getenv("WHATSAPP_PHONE_ID_CENTRAL", "")
+WHATSAPP_PHONE_ID_SOBRAL = os.getenv("WHATSAPP_PHONE_ID_SOBRAL", "")
 
 BASE = Path(__file__).resolve().parent
 # DATA_DIR permite apontar o banco para um disco persistente em produção (Render/HF).
@@ -171,8 +178,47 @@ async def salvar_cadastro(cliente_id: int, request: Request,
         localizacao_pin=form.get("localizacao_pin", ""),
         tipo_entrega=form.get("tipo_entrega", "ENTREGA"),
         prioridade=form.get("prioridade") == "on",
+        telefone=form.get("telefone", ""),
     )
     return RedirectResponse(url="/clientes?ok=1", status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# WhatsApp Cloud API — fase 3a (ver docs/whatsapp.md)
+# --------------------------------------------------------------------------- #
+def _origem_por_phone_id(phone_number_id):
+    if phone_number_id and WHATSAPP_PHONE_ID_SOBRAL and phone_number_id == WHATSAPP_PHONE_ID_SOBRAL:
+        return "numero-sobral"
+    if phone_number_id and WHATSAPP_PHONE_ID_CENTRAL and phone_number_id == WHATSAPP_PHONE_ID_CENTRAL:
+        return "numero-central"
+    return None
+
+
+@app.get("/webhook/whatsapp")
+def whatsapp_verify(request: Request):
+    p = request.query_params
+    if (p.get("hub.mode") == "subscribe" and WHATSAPP_VERIFY_TOKEN
+            and p.get("hub.verify_token") == WHATSAPP_VERIFY_TOKEN):
+        return PlainTextResponse(p.get("hub.challenge", ""))
+    return PlainTextResponse("forbidden", status_code=403)
+
+
+@app.post("/webhook/whatsapp")
+async def whatsapp_receive(request: Request, session: Session = Depends(get_session)):
+    corpo = await request.body()
+    assinatura = request.headers.get("x-hub-signature-256")
+    if WHATSAPP_APP_SECRET and not whatsapp.verificar_assinatura(corpo, assinatura, WHATSAPP_APP_SECRET):
+        return PlainTextResponse("assinatura invalida", status_code=403)
+    payload = await request.json()
+    ciclo = services.garantir_seed(session)
+    for msg in whatsapp.extrair_mensagens(payload):
+        if not msg["telefone"] or not msg["texto"]:
+            continue
+        origem = _origem_por_phone_id(msg["phone_number_id"])
+        cliente = services.encontrar_cliente_por_telefone(session, msg["telefone"])
+        services.processar_mensagem_whatsapp(
+            session, ciclo, msg["telefone"], msg["texto"], origem, cliente=cliente)
+    return PlainTextResponse("ok")
 
 
 @app.post("/pedido/{pedido_id}/pagar")
@@ -190,6 +236,29 @@ async def pagar(pedido_id: int, request: Request, session: Session = Depends(get
     p = session.get(Pedido, pedido_id)
     services.marcar_pago(session, pedido_id, pago == "on", comprovante)
     return RedirectResponse(url=f"/ciclo/{p.ciclo_id}#conta-{pedido_id}", status_code=303)
+
+
+@app.post("/item/{item_id}/sugerir")
+async def sugerir_item(item_id: int, session: Session = Depends(get_session)):
+    """Fase 3b: roda a IA de normalização na linha crua deste item pendente."""
+    from .models import ItemPedido
+    item = session.get(ItemPedido, item_id)
+    services.sugerir_item(session, item_id)
+    ciclo_id = session.get(Pedido, item.pedido_id).ciclo_id if item else 1
+    return RedirectResponse(url=f"/ciclo/{ciclo_id}#pend-{item_id}", status_code=303)
+
+
+@app.post("/item/{item_id}/aplicar")
+async def aplicar_item(item_id: int, request: Request, session: Session = Depends(get_session)):
+    """Confirma um produto canônico para o item (recalcula pelo parser determinístico)."""
+    from .models import ItemPedido
+    form = await request.form()
+    produto = form.get("produto_canonico", "")
+    item = session.get(ItemPedido, item_id)
+    ciclo_id = session.get(Pedido, item.pedido_id).ciclo_id if item else 1
+    if produto:
+        services.aplicar_sugestao(session, item_id, produto)
+    return RedirectResponse(url=f"/ciclo/{ciclo_id}#pend-{item_id}", status_code=303)
 
 
 @app.get("/ciclo/{ciclo_id}/export/{tipo}")
