@@ -67,5 +67,14 @@ class Settings:
     PRAZO_PADRAO = "domingo 22:59"
     ENTREGA_PADRAO = "terça"
 
+    # Fase 3b — IA de normalização (só para linhas que o parser já marcou pendente).
+    # Modelo configurável por env (IA_MODELO). Opus é o padrão; para volume alto e
+    # custo menor nesta tarefa simples de classificação, dá para trocar por
+    # claude-haiku-4-5 ou claude-sonnet-5 sem mudar código. A chave vem de
+    # ANTHROPIC_API_KEY; sem ela a IA fica desligada e o item segue pendente como hoje.
+    import os as _os
+    IA_MODELO: str = _os.getenv("IA_MODELO", "claude-opus-4-8")
+    IA_LIGADA: bool = bool(_os.getenv("ANTHROPIC_API_KEY"))
+
 
 settings = Settings()

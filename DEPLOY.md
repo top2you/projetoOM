@@ -46,6 +46,37 @@ Cada `git push` na branch `main` faz o Render **re-deployar automaticamente**.
 git add -A && git commit -m "ajuste X" && git push
 ```
 
+## Webhook do WhatsApp (fase 3a — opcional)
+
+Para receber pedidos direto do WhatsApp (em vez de colar manualmente), configure
+no Render (Environment → Environment Variables):
+
+| Variável | De onde vem |
+|---|---|
+| `WHATSAPP_VERIFY_TOKEN` | Você escolhe — usado só na verificação inicial do webhook na Meta |
+| `WHATSAPP_APP_SECRET` | Painel do app na Meta for Developers |
+| `WHATSAPP_PHONE_ID_CENTRAL` | `phone_number_id` do número Jeri/Jijoca/Preá/Barrinha/Acaraú |
+| `WHATSAPP_PHONE_ID_SOBRAL` | `phone_number_id` do número de Sobral |
+
+Depois, no painel da Meta, configure a URL do webhook como
+`https://SEU-APP.onrender.com/webhook/whatsapp` com o mesmo `WHATSAPP_VERIFY_TOKEN`.
+Sem essas variáveis, o webhook fica no ar mas não aceita nada (ver `docs/whatsapp.md`).
+Cada cliente precisa do `telefone` preenchido no cadastro para ser reconhecido
+automaticamente — sem telefone cadastrado, a mensagem ainda vira pedido, só que
+pendente até alguém vincular manualmente.
+
+## IA de normalização (fase 3b — opcional)
+
+Para o botão "🤖 Sugerir com IA" nas pendências funcionar de verdade, defina no Render:
+
+| Variável | Valor |
+|---|---|
+| `ANTHROPIC_API_KEY` | Sua chave da Anthropic (console.anthropic.com). Sem ela, a IA fica desligada e o sistema usa o casamento determinístico de fallback |
+| `IA_MODELO` | Opcional. Padrão `claude-opus-4-8`. Para custo menor nesta tarefa simples, `claude-haiku-4-5` |
+
+A IA nunca inventa produto nem preço — só sugere um item do catálogo real, validado
+antes de aparecer, e o cálculo segue no parser determinístico (ver `docs/whatsapp.md`).
+
 ## Limitações do plano free (importante)
 
 - **Dorme após 15 min ocioso.** O primeiro acesso depois disso leva ~30s para

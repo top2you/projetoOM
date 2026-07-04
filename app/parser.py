@@ -477,6 +477,14 @@ def parse_item(line: str, cat: _Catalogo) -> ParsedItem:
     return item
 
 
+def parse_itens(texto: str, produtos: List[ProdutoDef],
+                clientes: Optional[List[ClienteDef]] = None) -> List[ParsedItem]:
+    """Parseia linhas de item com cliente já conhecido por outro meio (ex.: WhatsApp
+    identificado pelo telefone) — pula a detecção de cabeçalho, cada linha não vazia é item."""
+    cat = _Catalogo(produtos, clientes)
+    return [parse_item(line.strip(), cat) for line in texto.splitlines() if line.strip()]
+
+
 def parse_batch(texto: str, produtos: List[ProdutoDef],
                 clientes: Optional[List[ClienteDef]] = None) -> ParsedBatch:
     cat = _Catalogo(produtos, clientes)

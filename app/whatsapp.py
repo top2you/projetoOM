@@ -1,48 +1,39 @@
-"""Porta de origem de mensagens (MessageSource) — FASE 3, NÃO implementada.
+"""Recebimento de pedidos via WhatsApp Cloud API — FASE 3a.
 
-São dois números (Q6): um para Jeri/Jijoca/Preá/Barrinha, outro para Sobral.
-Cada origem restringe o conjunto de localidades possíveis.
-
-Ver docs/whatsapp.md para os três caminhos e os riscos. Caminho preferido:
-Cloud API oficial da Meta para recebimento 1-a-1. Nada conectado nesta fase.
+Caminho oficial da Meta (ver docs/whatsapp.md): webhook HTTPS, dois números
+(Q6), um por origem. Este módulo só entende o payload; a orquestração
+(achar o cliente pelo telefone, gravar o pedido) fica em app.main/app.services.
 """
 from __future__ import annotations
 
-from typing import List, Protocol
+import hashlib
+import hmac
+from typing import Dict, List, Optional
 
 
-class MessageSource(Protocol):
-    """Porta: uma fonte de mensagens que entrega texto colável de pedidos."""
-
-    origem: str
-    localidades: List[str]
-
-    def coletar(self) -> str:
-        """Devolve o texto bruto dos pedidos recebidos desde a última coleta."""
-        ...
+def verificar_assinatura(corpo: bytes, assinatura: Optional[str], app_secret: str) -> bool:
+    """Confere o header X-Hub-Signature-256 (HMAC-SHA256 do corpo bruto com o App Secret).
+    Sem isso, qualquer um que descubra a URL do webhook pode forjar pedidos."""
+    if not assinatura or not assinatura.startswith("sha256="):
+        return False
+    esperado = hmac.new(app_secret.encode(), corpo, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(esperado, assinatura.split("=", 1)[1])
 
 
-class PastedTextSource:
-    """Implementação atual: o operador cola o texto manualmente."""
-
-    def __init__(self, origem: str, localidades: List[str], texto: str = ""):
-        self.origem = origem
-        self.localidades = localidades
-        self._texto = texto
-
-    def coletar(self) -> str:
-        return self._texto
-
-
-class WhatsAppCloudSource:
-    """FASE 3 — stub. Cloud API oficial (Meta) para recebimento 1-a-1."""
-
-    def __init__(self, origem: str, localidades: List[str]):
-        self.origem = origem
-        self.localidades = localidades
-
-    def coletar(self) -> str:  # pragma: no cover
-        raise NotImplementedError(
-            "Integração WhatsApp é fase 3. Ver docs/whatsapp.md. "
-            "Caminho seguro: WhatsApp Cloud API oficial para recebimento 1-a-1."
-        )
+def extrair_mensagens(payload: dict) -> List[Dict[str, Optional[str]]]:
+    """Devolve [{'telefone', 'texto', 'phone_number_id'}] a partir do JSON do webhook.
+    Ignora eventos que não sejam mensagem de texto (confirmação de entrega, mídia, etc.)."""
+    out: List[Dict[str, Optional[str]]] = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            phone_number_id = value.get("metadata", {}).get("phone_number_id")
+            for msg in value.get("messages", []):
+                if msg.get("type") != "text":
+                    continue
+                out.append({
+                    "telefone": msg.get("from", ""),
+                    "texto": msg.get("text", {}).get("body", ""),
+                    "phone_number_id": phone_number_id,
+                })
+    return out

@@ -2,16 +2,18 @@
 (totais por produto, separação por localidade, contas)."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional
 
 from sqlmodel import Session, select
 
 from .config import settings
 from .models import Ciclo, Cliente, Pedido, ItemPedido, PontoReferencia
-from .parser import parse_batch, ParsedOrder
+from .parser import (parse_batch, parse_itens, normalize_unit, ProdutoDef,
+                     ParsedOrder, ParsedItem, _CENTAVOS)
 from .seed import catalogo_seed, clientes_seed, rotas_seed, clientes_cadastro_seed
 
 
@@ -71,6 +73,88 @@ def _find_cliente(session: Session, order: ParsedOrder) -> Optional[Cliente]:
     return None
 
 
+def _normalizar_telefone(v: Optional[str]) -> str:
+    return re.sub(r"\D", "", v or "")
+
+
+def _telefones_batem(a: Optional[str], b: Optional[str]) -> bool:
+    """Compara só os últimos 8 dígitos: tolera DDI (55) e formatação diferente
+    entre o que a Cloud API manda e o que foi digitado/importado no cadastro."""
+    da, db = _normalizar_telefone(a), _normalizar_telefone(b)
+    return len(da) >= 8 and len(db) >= 8 and da[-8:] == db[-8:]
+
+
+def encontrar_cliente_por_telefone(session: Session, telefone: str) -> Optional[Cliente]:
+    for c in session.exec(select(Cliente)).all():
+        if c.telefone and _telefones_batem(c.telefone, telefone):
+            return c
+    return None
+
+
+def _upsert_pedido(session: Session, ciclo: Ciclo, *, cliente_id: Optional[int],
+                   cliente_texto: str, cliente_nome: Optional[str], localidade: Optional[str],
+                   origem: Optional[str], status: str, pendencias: List[str],
+                   existente: Optional[Pedido] = None) -> Pedido:
+    if existente is None:
+        q = select(Pedido).where(Pedido.ciclo_id == ciclo.id)
+        for p in session.exec(q).all():
+            if cliente_id is not None and p.cliente_id == cliente_id:
+                existente = p
+                break
+            if cliente_id is None and p.cliente_texto == cliente_texto:
+                existente = p
+                break
+
+    if existente:
+        # re-colagem: limpa itens antigos e versiona (Q11)
+        for it in session.exec(select(ItemPedido).where(ItemPedido.pedido_id == existente.id)).all():
+            session.delete(it)
+        pedido = existente
+        pedido.versao += 1
+    else:
+        pedido = Pedido(ciclo_id=ciclo.id)
+
+    pedido.cliente_id = cliente_id
+    pedido.cliente_texto = cliente_texto
+    pedido.cliente_nome = cliente_nome
+    pedido.localidade = localidade
+    pedido.origem = origem
+    pedido.status = status
+    pedido.pendencias = list(pendencias)
+    session.add(pedido)
+    session.commit()
+    session.refresh(pedido)
+    return pedido
+
+
+def _salvar_itens(session: Session, pedido: Pedido, itens: List[ParsedItem]) -> None:
+    for it in itens:
+        # item fora do ciclo / não reconhecido não entra na compra nem na conta;
+        # vira aviso "avisar o cliente" (Q10).
+        entregue = "PRODUTO_FORA_DO_CICLO" not in it.pendencias and it.produto_canonico is not None
+        session.add(ItemPedido(
+            pedido_id=pedido.id,
+            entregue=entregue,
+            produto_nome=it.produto_canonico,
+            produto_texto=it.produto_texto,
+            categoria=it.categoria,
+            qtd_bruta=it.qtd_bruta,
+            linha_bruta=it.linha_bruta,
+            unidade_origem=it.unidade_origem,
+            qtd_valor=it.qtd_valor,
+            qtd_normalizada=it.qtd_normalizada,
+            unidade_venda=it.unidade_venda,
+            preco_unit=it.preco_unit,
+            subtotal=it.subtotal,
+            custo_unit=it.custo_unit,
+            custo_subtotal=it.custo_subtotal,
+            status=it.status,
+            pendencias=list(it.pendencias),
+            ambiguidade=list(it.ambiguidade),
+        ))
+    session.commit()
+
+
 def processar_lote(session: Session, ciclo: Ciclo, texto: str,
                    origem: Optional[str] = None) -> List[Pedido]:
     batch = parse_batch(texto, catalogo_seed(), clientes_seed())
@@ -79,66 +163,134 @@ def processar_lote(session: Session, ciclo: Ciclo, texto: str,
     for order in batch.pedidos:
         cliente = _find_cliente(session, order)
         cliente_id = cliente.id if cliente else None
-
-        # localiza pedido existente no ciclo (por cliente_id, ou por texto se sem id)
-        existente = None
-        q = select(Pedido).where(Pedido.ciclo_id == ciclo.id)
-        for p in session.exec(q).all():
-            if cliente_id is not None and p.cliente_id == cliente_id:
-                existente = p
-                break
-            if cliente_id is None and p.cliente_texto == order.cliente_texto:
-                existente = p
-                break
-
-        if existente:
-            # re-colagem: limpa itens antigos e versiona (Q11)
-            for it in session.exec(select(ItemPedido).where(ItemPedido.pedido_id == existente.id)).all():
-                session.delete(it)
-            pedido = existente
-            pedido.versao += 1
-        else:
-            pedido = Pedido(ciclo_id=ciclo.id)
-
-        pedido.cliente_id = cliente_id
-        pedido.cliente_texto = order.cliente_texto
-        pedido.cliente_nome = order.cliente_nome
-        pedido.localidade = order.localidade or (cliente.localidade if cliente else None)
-        pedido.origem = origem
-        pedido.status = order.status
-        pedido.pendencias = list(order.pendencias)
-        session.add(pedido)
-        session.commit()
-        session.refresh(pedido)
-
-        for it in order.itens:
-            # item fora do ciclo / não reconhecido não entra na compra nem na conta;
-            # vira aviso "avisar o cliente" (Q10).
-            entregue = "PRODUTO_FORA_DO_CICLO" not in it.pendencias and it.produto_canonico is not None
-            session.add(ItemPedido(
-                pedido_id=pedido.id,
-                entregue=entregue,
-                produto_nome=it.produto_canonico,
-                produto_texto=it.produto_texto,
-                categoria=it.categoria,
-                qtd_bruta=it.qtd_bruta,
-                linha_bruta=it.linha_bruta,
-                unidade_origem=it.unidade_origem,
-                qtd_valor=it.qtd_valor,
-                qtd_normalizada=it.qtd_normalizada,
-                unidade_venda=it.unidade_venda,
-                preco_unit=it.preco_unit,
-                subtotal=it.subtotal,
-                custo_unit=it.custo_unit,
-                custo_subtotal=it.custo_subtotal,
-                status=it.status,
-                pendencias=list(it.pendencias),
-                ambiguidade=list(it.ambiguidade),
-            ))
-        session.commit()
+        localidade = order.localidade or (cliente.localidade if cliente else None)
+        pedido = _upsert_pedido(
+            session, ciclo, cliente_id=cliente_id, cliente_texto=order.cliente_texto,
+            cliente_nome=order.cliente_nome, localidade=localidade, origem=origem,
+            status=order.status, pendencias=order.pendencias,
+        )
+        _salvar_itens(session, pedido, order.itens)
         pedidos_salvos.append(pedido)
 
     return pedidos_salvos
+
+
+def processar_mensagem_whatsapp(session: Session, ciclo: Ciclo, telefone: str, texto: str,
+                                origem: Optional[str],
+                                cliente: Optional[Cliente] = None) -> Pedido:
+    """Uma mensagem recebida via WhatsApp Cloud API. Se o telefone já bate com um
+    cadastro, o cliente é conhecido de cara — sem depender de nome digitado (Q6/Q7).
+    Sem cadastro, ainda vira pedido (Q8: nunca descarta), só que pendente por telefone
+    até alguém vincular ao cadastro certo. Cada mensagem nova acumula com as anteriores
+    do mesmo ciclo e reprocessa tudo (Q11: acumula, não duplica)."""
+    cliente_id = cliente.id if cliente else None
+    cliente_texto = cliente.nome if cliente else f"WhatsApp {_normalizar_telefone(telefone)}"
+
+    existente = None
+    q = select(Pedido).where(Pedido.ciclo_id == ciclo.id)
+    for p in session.exec(q).all():
+        if cliente_id is not None and p.cliente_id == cliente_id:
+            existente = p
+            break
+        if cliente_id is None and p.cliente_texto == cliente_texto:
+            existente = p
+            break
+
+    mensagens = (list(existente.mensagens_whatsapp) if existente else []) + [texto]
+    itens = parse_itens("\n".join(mensagens), catalogo_seed())
+
+    pendencias = [] if cliente else ["CLIENTE_NAO_IDENTIFICADO"]
+    status = "PENDENTE" if (cliente is None or any(it.status == "PENDENTE" for it in itens)) else "OK"
+
+    pedido = _upsert_pedido(
+        session, ciclo, cliente_id=cliente_id, cliente_texto=cliente_texto,
+        cliente_nome=(cliente.nome if cliente else None),
+        localidade=(cliente.localidade if cliente else None),
+        origem=origem, status=status, pendencias=pendencias, existente=existente,
+    )
+    pedido.mensagens_whatsapp = mensagens
+    session.add(pedido)
+    session.commit()
+    session.refresh(pedido)
+    _salvar_itens(session, pedido, itens)
+    return pedido
+
+
+# --------------------------------------------------------------------------- #
+# IA de normalização (fase 3b) — sugere e aplica, sempre sobre item PENDENTE
+# --------------------------------------------------------------------------- #
+def _produto_por_canonico(nome: str) -> Optional[ProdutoDef]:
+    from .parser import norm as _n
+    alvo = _n(nome)
+    for p in catalogo_seed():
+        if _n(p.nome_canonico) == alvo:
+            return p
+    return None
+
+
+def sugerir_item(session: Session, item_id: int, normalizador=None) -> Optional[dict]:
+    """Roda a IA só na linha crua de um item pendente e guarda a sugestão no próprio item.
+    Não altera preço/quantidade nem o status — sugestão é proposta, aplicação é outro passo."""
+    from .ia import normalizador_padrao
+    item = session.get(ItemPedido, item_id)
+    if item is None or item.status != "PENDENTE":
+        return None
+    norm_ = normalizador or normalizador_padrao()
+    sug = norm_.sugerir(item.linha_bruta or item.produto_texto, catalogo_seed())
+    item.sugestao_ia = sug.as_dict()
+    session.add(item)
+    session.commit()
+    return item.sugestao_ia
+
+
+def aplicar_sugestao(session: Session, item_id: int, produto_canonico: str) -> Optional[ItemPedido]:
+    """Aplica um produto canônico a um item, recalculando quantidade/preço pelo parser
+    determinístico (nunca pela IA). Usa a quantidade que o cliente já tinha digitado."""
+    item = session.get(ItemPedido, item_id)
+    if item is None:
+        return None
+    prod = _produto_por_canonico(produto_canonico)
+    if prod is None:
+        return None  # produto inexistente: recusa (mesmo guarda-corpo da IA)
+
+    item.produto_nome = prod.nome_canonico
+    item.categoria = prod.categoria
+    item.unidade_venda = prod.unidade_venda
+    item.preco_unit = prod.preco_venda
+    item.custo_unit = prod.custo
+    item.ambiguidade = []
+
+    valor = item.qtd_valor if item.qtd_valor is not None else settings.QTD_PADRAO_AUSENTE
+    qn, pend = normalize_unit(prod, valor, item.unidade_origem)
+    item.qtd_normalizada = qn
+    if qn is not None:
+        item.subtotal = (qn * prod.preco_venda).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+        item.custo_subtotal = ((qn * prod.custo).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+                               if prod.custo is not None else None)
+    # limpa as pendências de reconhecimento; mantém pendências brandas novas do cálculo
+    duras = {"PRODUTO_NAO_RECONHECIDO", "PRODUTO_AMBIGUO", "UNIDADE_INCOMPATIVEL"}
+    novas = [p for p in item.pendencias if p not in duras] + list(pend)
+    if not prod.disponivel and "PRODUTO_FORA_DO_CICLO" not in novas:
+        novas.append("PRODUTO_FORA_DO_CICLO")  # produto reconhecido, mas indisponível na estação
+    item.pendencias = novas
+    disponivel = prod.disponivel and "PRODUTO_FORA_DO_CICLO" not in pend
+    item.entregue = disponivel
+    item.status = "OK" if disponivel and qn is not None else "PENDENTE"
+    item.sugestao_ia = None
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+
+    # reavalia o status do pedido a partir dos itens
+    ped = session.get(Pedido, item.pedido_id)
+    if ped:
+        itens = session.exec(select(ItemPedido).where(ItemPedido.pedido_id == ped.id)).all()
+        item_pend = any(i.status == "PENDENTE" for i in itens)
+        cliente_pend = "CLIENTE_NAO_IDENTIFICADO" in (ped.pendencias or [])
+        ped.status = "PENDENTE" if (item_pend or cliente_pend) else "OK"
+        session.add(ped)
+        session.commit()
+    return item
 
 
 # --------------------------------------------------------------------------- #
@@ -358,6 +510,7 @@ _COLS = {
     "pin": ["pin", "localizacao", "localização", "link", "plus code", "pluscode", "maps"],
     "tipo": ["tipo", "tipo de entrega", "entrega", "entrega/retirada"],
     "prioridade": ["prioridade", "gestante", "filhos"],
+    "telefone": ["telefone", "celular", "whatsapp", "numero", "número", "fone"],
 }
 
 
@@ -457,6 +610,7 @@ def importar_clientes(session: Session, filename: str, content: bytes):
         pin = str(cell("pin") or "").strip() or None
         tipo = _norm_tipo(cell("tipo"))
         prio = _truthy(cell("prioridade"))
+        tel = str(cell("telefone") or "").strip() or None
 
         alvo = None
         for c in existentes:
@@ -475,6 +629,7 @@ def importar_clientes(session: Session, filename: str, content: bytes):
         alvo.localizacao_pin = pin if pin is not None else alvo.localizacao_pin
         alvo.tipo_entrega = tipo
         alvo.prioridade = prio
+        alvo.telefone = tel if tel is not None else alvo.telefone
         session.add(alvo)
     session.commit()
     return {"criados": criados, "atualizados": atualizados, "erros": []}
@@ -483,13 +638,13 @@ def importar_clientes(session: Session, filename: str, content: bytes):
 def modelo_csv() -> str:
     buf = _io.StringIO()
     w = _csv.writer(buf)
-    w.writerow(["nome", "localidade", "rota", "complemento", "pin", "tipo", "prioridade"])
+    w.writerow(["nome", "localidade", "rota", "complemento", "pin", "tipo", "prioridade", "telefone"])
     w.writerow(["Christina", "JIJOCA", "Condomínio Conduru 1", "Casa 12, portão verde",
-                "https://maps.google.com/?q=-2.7965,-40.5095", "entrega", "nao"])
+                "https://maps.google.com/?q=-2.7965,-40.5095", "entrega", "nao", "88999990001"])
     w.writerow(["Adriano", "JERI", "Rota Praia", "Quiosque azul na beira",
-                "8F2X+9X Jijoca", "entrega", "nao"])
+                "8F2X+9X Jijoca", "entrega", "nao", "88999990002"])
     w.writerow(["Elaine", "BARRINHA", "Rota Barrinha", "Ao lado da padaria do João",
-                "", "retirada", "sim"])
+                "", "retirada", "sim", "88999990003"])
     return buf.getvalue()
 
 
@@ -511,7 +666,7 @@ def listar_rotas(session: Session):
 
 
 def atualizar_cadastro(session: Session, cliente_id: int, ponto_referencia_id, complemento,
-                       localizacao_pin, tipo_entrega, prioridade):
+                       localizacao_pin, tipo_entrega, prioridade, telefone=None):
     c = session.get(Cliente, cliente_id)
     if not c:
         return None
@@ -520,6 +675,7 @@ def atualizar_cadastro(session: Session, cliente_id: int, ponto_referencia_id, c
     c.localizacao_pin = localizacao_pin or None
     c.tipo_entrega = tipo_entrega or "ENTREGA"
     c.prioridade = bool(prioridade)
+    c.telefone = (telefone or "").strip() or None
     session.add(c)
     session.commit()
     return c

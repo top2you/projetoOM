@@ -26,11 +26,33 @@
       {% if 'CLIENTE_NAO_IDENTIFICADO' in grp.pedido.pendencias %}<span class="pill">cliente não identificado</span>{% endif %}
       <table style="margin-top:4px">
         {% for it in grp.itens %}
-        <tr>
+        <tr id="pend-{{ it.id }}">
           <td style="width:46%">«{{ it.linha_bruta }}»
-            {% if it.ambiguidade %}<br><span class="muted" style="font-size:11px">qual? {{ it.ambiguidade|join(' · ') }}</span>{% endif %}</td>
+            {% if it.ambiguidade %}<br><span class="muted" style="font-size:11px">qual? {{ it.ambiguidade|join(' · ') }}</span>{% endif %}
+            {% if it.sugestao_ia %}
+              {% set s = it.sugestao_ia %}
+              {% if s.tipo == 'RESOLVIDO' and s.produto_sugerido %}
+                <div style="margin-top:4px;padding:6px 8px;background:#eef6ee;border-radius:6px">
+                  🤖 IA sugere: <strong>{{ s.produto_sugerido }}</strong>
+                  <form action="/item/{{ it.id }}/aplicar" method="post" style="display:inline;margin-left:6px">
+                    <input type="hidden" name="produto_canonico" value="{{ s.produto_sugerido }}">
+                    <button type="submit" style="padding:2px 10px;font-size:12px">Aplicar</button>
+                  </form>
+                </div>
+              {% elif s.tipo == 'PERGUNTAR' and s.pergunta_cliente %}
+                <div style="margin-top:4px;padding:6px 8px;background:#fff3e0;border-radius:6px;font-size:12px">
+                  🤖 Perguntar ao cliente: <em>{{ s.pergunta_cliente }}</em></div>
+              {% else %}
+                <div style="margin-top:4px;font-size:11px" class="muted">🤖 IA sem sugestão confiável</div>
+              {% endif %}
+            {% endif %}
+          </td>
           <td>{% if it.produto_nome %}{{ it.produto_nome }} · {{ it.qtd_normalizada|fmt }} {{ (it.unidade_venda or '')|lower }}{% endif %}</td>
-          <td>{% for p in it.pendencias %}<span class="pill">{{ p|lower|replace('_',' ') }}</span>{% endfor %}</td>
+          <td>{% for p in it.pendencias %}<span class="pill">{{ p|lower|replace('_',' ') }}</span>{% endfor %}
+            {% if not it.sugestao_ia and (it.status == 'PENDENTE') %}
+            <form action="/item/{{ it.id }}/sugerir" method="post" style="margin-top:4px">
+              <button type="submit" class="btn sec" style="padding:2px 10px;font-size:12px">🤖 Sugerir com IA</button>
+            </form>{% endif %}</td>
         </tr>
         {% endfor %}
       </table>
